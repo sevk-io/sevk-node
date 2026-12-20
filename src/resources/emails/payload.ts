@@ -1,45 +1,26 @@
 import { render } from "../../markup"
 import type {
-  EmailAttachment,
-  EmailHeaders,
-  EmailTrackingOptions,
-  SendBulkEmailOptions,
+  EmailContentOptions,
+  SendEmailBatchOptions,
   SendEmailOptions
 } from "./types"
 
-interface WireEmailPayload<TRecipient extends string | string[]> {
-  from: string
-  to: TRecipient
-  subject: string
-  html?: string | null
-  text?: string | null
-  reply_to?: string | string[]
-  cc?: string | string[]
-  bcc?: string | string[]
-  attachments?: EmailAttachment[]
-  tracking?: EmailTrackingOptions
-  headers?: EmailHeaders
-  scheduledAt?: string
-}
+type WireEmailPayload = Omit<EmailContentOptions, "markup"> & Pick<SendEmailOptions, "to" | "scheduledAt">
 
-export function toWirePayload(
-  data: SendEmailOptions
-): WireEmailPayload<string | string[]> {
+export function toWirePayload(data: SendEmailOptions): WireEmailPayload {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
-    return data as unknown as WireEmailPayload<string | string[]>
+    return data as unknown as WireEmailPayload
   }
-  const { markup, replyTo, headers, ...rest } = data
+  const { markup, ...rest } = data
   const html = markup ? render(markup) : data.html
 
   return {
     ...rest,
-    ...(html !== undefined && { html }),
-    ...(replyTo !== undefined && { reply_to: replyTo }),
-    ...(headers !== undefined && { headers })
+    ...(html !== undefined && { html })
   }
 }
 
-export function toBulkWirePayload(data: { emails: SendBulkEmailOptions[] }): unknown {
+export function toBatchWirePayload(data: SendEmailBatchOptions): unknown {
   if (data === null || typeof data !== "object" || Array.isArray(data)) {
     return data
   }

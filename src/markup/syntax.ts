@@ -1,5 +1,7 @@
 import { MAX_CODEBLOCK_SIZE, MAX_TOTAL_CODEBLOCK_BYTES, type RenderBudget } from "./limits"
 import { Prism } from "./prism"
+import { classAttribute } from "./utils/class-list"
+import { decodeHtmlEntities } from "./utils/html-utils"
 import { extractStyleAttributes, styleToString } from "./utils/style-utils"
 import { themes, type Theme } from "./utils/themes"
 
@@ -23,6 +25,7 @@ import "prismjs/components/prism-bash"
 import "prismjs/components/prism-json"
 import "prismjs/components/prism-yaml"
 import "prismjs/components/prism-markdown"
+import "./prism-restore"
 
 const LANGUAGE_ALIASES: Record<string, string> = { jsx: "javascript", tsx: "typescript" }
 
@@ -92,6 +95,36 @@ const renderPrismToken = (
   return ""
 }
 
+const balancedLines = (html: string): string[] => {
+  const lines: string[] = []
+  const open: string[] = []
+  let written = 0
+  let line = ""
+
+  for (const part of html.split(/(<span style="[^"]*">|<\/span>|\n)/)) {
+    if (part === "\n") {
+      lines.push(line + "</span>".repeat(written))
+      line = ""
+      written = 0
+    } else if (part === "</span>") {
+      if (written === open.length) {
+        line += part
+        written--
+      }
+      open.pop()
+    } else if (part.startsWith("<span ")) {
+      open.push(part)
+    } else if (part) {
+      line += open.slice(written).join("") + part
+      written = open.length
+    }
+  }
+
+  lines.push(line)
+
+  return lines
+}
+
 const camelToKebab = (value: string): string =>
   value.replace(/[A-Z]/g, "-$&").toLowerCase().replace(/^ms-/, "-ms-")
 
@@ -103,9 +136,10 @@ const themeStyleToString = (style: Record<string, string>): string =>
 
 export const processCodeBlock = (
   attrs: Record<string, string>,
-  code: string,
+  source: string,
   budget: RenderBudget
 ): string => {
+  const code = decodeHtmlEntities(source)
   const requested = (attrs["language"] || "javascript").toLowerCase()
   const language = LANGUAGE_ALIASES[requested] ?? requested
   const themeName = attrs["theme"] || "oneDark"
@@ -114,7 +148,7 @@ export const processCodeBlock = (
   const customStyle = extractStyleAttributes(attrs)
 
   if (!code) {
-    return "<pre><code></code></pre>"
+    return `<pre${classAttribute(attrs)}><code></code></pre>`
   }
 
   const theme = themes[themeName] || themes.oneDark
@@ -125,9 +159,9 @@ export const processCodeBlock = (
     code.length > MAX_CODEBLOCK_SIZE ||
     budget.codeblockBytes + code.length > MAX_TOTAL_CODEBLOCK_BYTES
   ) {
-    const escaped = code.replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    const escaped = code.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     const baseStyle = { ...theme.base, width: "100%", ...customStyle }
-    return `<pre style="${themeStyleToString(baseStyle)}"><code>${escaped}</code></pre>`
+    return `<pre style="${themeStyleToString(baseStyle)}"${classAttribute(attrs)}><code>${escaped}</code></pre>`
   }
 
   budget.codeblockBytes += code.length
@@ -141,7 +175,7 @@ export const processCodeBlock = (
   const fullHtml = tokens
     .map((token) => renderPrismToken(token, theme, inheritedStyles))
     .join("")
-  const linesHtml = fullHtml.split("\n").map((line, index) => {
+  const linesHtml = balancedLines(fullHtml).map((line, index) => {
     const lineNumber = lineNumbers
       ? `<span style="width:2em;display:inline-block">${index + 1}</span>`
       : ""
@@ -155,5 +189,5 @@ export const processCodeBlock = (
     ...customStyle
   }
 
-  return `<pre style="${themeStyleToString(baseStyle)}"><code>${linesHtml.join("")}</code></pre>`
+  return `<pre style="${themeStyleToString(baseStyle)}"${classAttribute(attrs)}><code>${linesHtml.join("")}</code></pre>`
 }

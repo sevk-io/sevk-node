@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
 
+import { parseJson } from "./lossless-json"
+
 const TOLERANCE_SECONDS = 5 * 60
 
 export interface WebhookHeaders {
@@ -16,34 +18,10 @@ export class WebhookVerificationError extends Error {
   }
 }
 
-/**
- * Verifies the signature on an incoming sevk webhook delivery. sevk uses the
- * Svix-compatible signature scheme (`svix-id`, `svix-timestamp`, `svix-signature`
- * headers), so customers can verify with this helper or the official `svix`
- * package. sevk issues canonical `whsec_` base64 secrets that can be passed
- * directly to either verifier.
- *
- * @example
- * ```ts
- * import { WebhookVerifier } from 'sevk'
- *
- * const verifier = new WebhookVerifier(process.env.SEVK_WEBHOOK_SECRET!)
- *
- * export async function POST(request: Request) {
- *   const body = await request.text()
- *   const event = verifier.verify(body, {
- *     'svix-id': request.headers.get('svix-id'),
- *     'svix-timestamp': request.headers.get('svix-timestamp'),
- *     'svix-signature': request.headers.get('svix-signature')
- *   })
- *   // ... handle event
- * }
- * ```
- */
 export class WebhookVerifier {
-  private readonly key: Buffer
+  readonly #key: Buffer
 
-  /** Creates a verifier from a webhook endpoint's signing secret. */
+  /** Create a verifier for a webhook signing secret. */
   constructor(secret: string) {
     if (!secret) {
       throw new WebhookVerificationError("Webhook secret is required")
@@ -53,18 +31,14 @@ export class WebhookVerifier {
       if (!encoded || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
         throw new WebhookVerificationError("Invalid base64 secret")
       }
-      this.key = Buffer.from(encoded, "base64")
-      if (this.key.length === 0) throw new WebhookVerificationError("Invalid base64 secret")
+      this.#key = Buffer.from(encoded, "base64")
+      if (this.#key.length === 0) throw new WebhookVerificationError("Invalid base64 secret")
     } else {
-      this.key = Buffer.from(secret, "utf-8")
+      this.#key = Buffer.from(secret, "utf-8")
     }
   }
 
-  /**
-   * Verify a webhook delivery and return the parsed event payload. Throws
-   * `WebhookVerificationError` on missing headers, expired timestamp, or
-   * signature mismatch.
-   */
+  /** Verify a webhook delivery and return its event. */
   verify<T = unknown>(payload: string, headers: WebhookHeaders): T {
     const msgId = lookupHeader(headers, "svix-id")
     const msgTimestamp = lookupHeader(headers, "svix-timestamp")
@@ -84,7 +58,7 @@ export class WebhookVerifier {
     }
 
     const toSign = `${msgId}.${msgTimestamp}.${payload}`
-    const expected = createHmac("sha256", this.key)
+    const expected = createHmac("sha256", this.#key)
       .update(toSign)
       .digest("base64")
     const expectedHeader = `v1,${expected}`
@@ -102,7 +76,7 @@ export class WebhookVerifier {
     }
 
     try {
-      return JSON.parse(payload) as T
+      return parseJson(payload) as T
     } catch (error) {
       throw new WebhookVerificationError(
         `Invalid JSON payload${error instanceof Error ? `: ${error.message}` : ""}`

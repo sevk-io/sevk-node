@@ -1,3 +1,16 @@
+export interface SevkErrorOptions {
+  statusCode?: number
+  code?: string
+  responseBody?: unknown
+  details?: unknown
+  fields?: Record<string, string[]>
+  cause?: unknown
+}
+
+export interface RateLimitErrorOptions extends SevkErrorOptions {
+  retryAfter?: number
+}
+
 export class SevkError extends Error {
   public readonly statusCode: number
   public readonly code: string
@@ -5,91 +18,48 @@ export class SevkError extends Error {
   public readonly details?: unknown
   public readonly fields: Record<string, string[]>
 
-  constructor(
-    message: string,
-    statusCode = 0,
-    code = "UNKNOWN_ERROR",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {},
-    options?: { cause?: unknown }
-  ) {
-    super(message, options)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, options.cause === undefined ? undefined : { cause: options.cause })
     this.name = "SevkError"
-    this.statusCode = statusCode
-    this.code = code
-    this.responseBody = responseBody
-    this.details = details
-    this.fields = fields
+    this.statusCode = options.statusCode ?? 0
+    this.code = options.code ?? "UNKNOWN_ERROR"
+    this.responseBody = options.responseBody
+    this.details = options.details
+    this.fields = options.fields ?? {}
   }
 }
 
 export class BadRequestError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 400,
-    code = "BAD_REQUEST",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 400, code: options.code ?? "BAD_REQUEST" })
     this.name = "BadRequestError"
   }
 }
 
 export class UnauthorizedError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 401,
-    code = "UNAUTHORIZED",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 401, code: options.code ?? "UNAUTHORIZED" })
     this.name = "UnauthorizedError"
   }
 }
 
 export class ForbiddenError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 403,
-    code = "FORBIDDEN",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 403, code: options.code ?? "FORBIDDEN" })
     this.name = "ForbiddenError"
   }
 }
 
 export class NotFoundError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 404,
-    code = "NOT_FOUND",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 404, code: options.code ?? "NOT_FOUND" })
     this.name = "NotFoundError"
   }
 }
 
 export class ConflictError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 409,
-    code = "CONFLICT",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 409, code: options.code ?? "CONFLICT" })
     this.name = "ConflictError"
   }
 }
@@ -97,45 +67,23 @@ export class ConflictError extends SevkError {
 export class RateLimitError extends SevkError {
   public readonly retryAfter?: number
 
-  constructor(
-    message: string,
-    statusCode = 429,
-    code = "TOO_MANY_REQUESTS",
-    responseBody?: unknown,
-    retryAfter?: number,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: RateLimitErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 429, code: options.code ?? "TOO_MANY_REQUESTS" })
     this.name = "RateLimitError"
-    this.retryAfter = retryAfter
+    this.retryAfter = options.retryAfter
   }
 }
 
 export class ValidationError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 0,
-    code = "VALIDATION_ERROR",
-    responseBody?: unknown,
-    fields: Record<string, string[]> = {},
-    details?: unknown
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { code: "VALIDATION_ERROR", ...options })
     this.name = "ValidationError"
   }
 }
 
 export class InternalServerError extends SevkError {
-  constructor(
-    message: string,
-    statusCode = 500,
-    code = "INTERNAL_SERVER_ERROR",
-    responseBody?: unknown,
-    details?: unknown,
-    fields: Record<string, string[]> = {}
-  ) {
-    super(message, statusCode, code, responseBody, details, fields)
+  constructor(message: string, options: SevkErrorOptions = {}) {
+    super(message, { ...options, statusCode: options.statusCode ?? 500, code: options.code ?? "INTERNAL_SERVER_ERROR" })
     this.name = "InternalServerError"
   }
 }
@@ -168,25 +116,14 @@ function readHeader(
 }
 
 export function fromResponse(
-  status: number,
+  statusCode: number,
   headers: Headers | Record<string, string>,
   body: unknown
 ): SevkError {
-  let statusCode = status
-
-  let payload: Record<string, unknown> = {}
-  if (body !== null && typeof body === "object") {
-    const obj = body as Record<string, unknown>
-    if (
-      obj.error !== null &&
-      typeof obj.error === "object" &&
-      !Array.isArray(obj.error)
-    ) {
-      payload = obj.error as Record<string, unknown>
-    } else {
-      payload = obj
-    }
-  }
+  const payload: Record<string, unknown> =
+    body !== null && typeof body === "object" && !Array.isArray(body)
+      ? body as Record<string, unknown>
+      : {}
 
   const code =
     typeof payload.code === "string" && payload.code
@@ -216,90 +153,31 @@ export function fromResponse(
     }
   }
 
-  if (
-    statusCode === 422 ||
-    (statusCode === 400 && (
-      code === "VALIDATION_ERROR" || Object.keys(fields).length > 0
-    ))
-  ) {
-    return new ValidationError(
-      message,
-      statusCode || 400,
-      code || "VALIDATION_ERROR",
-      body,
-      fields,
-      details
-    )
-  }
+  const options = { statusCode, code, responseBody: body, details, fields }
 
   switch (statusCode) {
+    case 422:
+      return new ValidationError(message, options)
     case 400:
-      return new BadRequestError(
-        message,
-        statusCode,
-        code || "BAD_REQUEST",
-        body,
-        details,
-        fields
-      )
+      return new BadRequestError(message, options)
     case 401:
-      return new UnauthorizedError(
-        message,
-        statusCode,
-        code || "UNAUTHORIZED",
-        body,
-        details,
-        fields
-      )
+      return new UnauthorizedError(message, options)
     case 403:
-      return new ForbiddenError(
-        message,
-        statusCode,
-        code || "FORBIDDEN",
-        body,
-        details,
-        fields
-      )
+      return new ForbiddenError(message, options)
     case 404:
-      return new NotFoundError(
-        message,
-        statusCode,
-        code || "NOT_FOUND",
-        body,
-        details,
-        fields
-      )
+      return new NotFoundError(message, options)
     case 409:
-      return new ConflictError(
-        message,
-        statusCode,
-        code || "CONFLICT",
-        body,
-        details,
-        fields
-      )
+      return new ConflictError(message, options)
     case 429:
-      return new RateLimitError(
-        message,
-        statusCode,
-        code || "TOO_MANY_REQUESTS",
-        body,
-        parseRetryAfter(readHeader(headers, "Retry-After")),
-        details,
-        fields
-      )
+      return new RateLimitError(message, {
+        ...options,
+        retryAfter: parseRetryAfter(readHeader(headers, "Retry-After"))
+      })
   }
 
   if (statusCode >= 500) {
-    return new InternalServerError(
-      message,
-      statusCode,
-      code || "INTERNAL_SERVER_ERROR",
-      body,
-      details,
-      fields
-    )
+    return new InternalServerError(message, options)
   }
 
-  return new SevkError(message, statusCode, code, body, details, fields)
+  return new SevkError(message, options)
 }

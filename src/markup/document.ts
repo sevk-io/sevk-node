@@ -4,12 +4,18 @@ import {
   getAllTagContents,
   getFirstTagContent,
   getTagAttributes,
+  type HeldCodeBlock,
+  holdCodeBlocks,
+  openingTagPattern,
+  releaseCodeBlocks,
   replaceSelfClosing,
   stripTagPairs
 } from "./tag-scan"
 import { processMarkup } from "./transform"
 import type { EmailHeadSettings, ParsedEmailContent } from "./types"
 
+const ROOT_LANGUAGE = /(^|[ \t\n\r\f])lang=["']([^"']*)["']/i
+const ROOT_DIRECTION = /(^|[ \t\n\r\f])dir=["']([^"']*)["']/i
 const DEFAULT_FONT_FAMILY =
   "ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
 
@@ -40,27 +46,34 @@ const emptyHeadSettings = (): EmailHeadSettings => ({
   fonts: []
 })
 
+const readRootLanguage = (attributes: string | undefined, headSettings: EmailHeadSettings): void => {
+  if (attributes === undefined) {
+    return
+  }
+
+  const language = attributes.match(ROOT_LANGUAGE)?.[2]
+  const direction = attributes.match(ROOT_DIRECTION)?.[2]
+
+  if (language !== undefined) {
+    headSettings.lang = language
+  }
+  if (direction !== undefined) {
+    headSettings.dir = direction
+  }
+}
+
 const parseSevkMarkup = (markup: string): ParsedEmailContent => {
   const headSettings = emptyHeadSettings()
-  const rootAttributes = getTagAttributes(markup, "email")[0] ?? getTagAttributes(markup, "mail")[0]
-
-  if (rootAttributes !== undefined) {
-    const langMatch = rootAttributes.match(/lang=["']([^"']*)["']/i)
-    const dirMatch = rootAttributes.match(/dir=["']([^"']*)["']/i)
-
-    if (langMatch) {
-      headSettings.lang = langMatch[1]
-    }
-    if (dirMatch) {
-      headSettings.dir = dirMatch[1]
-    }
-  }
+  readRootLanguage(getTagAttributes(markup, "email")[0] ?? getTagAttributes(markup, "mail")[0], headSettings)
 
   const extract = (tag: string) => getFirstTagContent(markup, tag)?.trim() || ""
 
   headSettings.title = extract("title")
   headSettings.previewText = extract("preview")
-  headSettings.styles = extract("style")
+  headSettings.styles = getAllTagContents(markup, "style")
+    .map((style) => style.trim())
+    .filter((style) => style)
+    .join("\n")
 
   const fonts: NonNullable<EmailHeadSettings["fonts"]> = []
   const seenFontUrls = new Set<string>()
@@ -101,6 +114,7 @@ const parseSevkMarkup = (markup: string): ParsedEmailContent => {
 
 const parseHtmlDocument = (html: string): ParsedEmailContent => {
   const headSettings = emptyHeadSettings()
+  readRootLanguage(getTagAttributes(html, "html")[0], headSettings)
   headSettings.title = getFirstTagContent(html, "title")?.trim() || ""
   headSettings.styles = getAllTagContents(html, "style").join("\n")
 
@@ -139,19 +153,44 @@ const parseHtmlDocument = (html: string): ParsedEmailContent => {
   return { body: body.trim(), headSettings }
 }
 
-export const parseEmailHTML = (content: string): ParsedEmailContent =>
-  /<(?:email|mail)[\s>]/i.test(content)
-    ? parseSevkMarkup(content)
-    : parseHtmlDocument(content)
+/** Split markup into its body and head settings. */
+export const parseEmailHTML = (content: string): ParsedEmailContent => {
+  const held: HeldCodeBlock[] = []
+  const text = holdCodeBlocks(content, held)
+  const { body, headSettings } =
+    openingTagPattern("email").test(text) || openingTagPattern("mail").test(text)
+      ? parseSevkMarkup(text)
+      : parseHtmlDocument(text)
+  const written = (value: string): string => releaseCodeBlocks(value, held, (block) => block.source)
 
+  for (const name of ["title", "previewText", "styles", "lang", "dir"] as const) {
+    const value = headSettings[name]
+
+    if (value !== undefined) {
+      headSettings[name] = written(value)
+    }
+  }
+
+  headSettings.fonts = headSettings.fonts?.map((font) => ({
+    ...font,
+    name: written(font.name),
+    url: written(font.url)
+  }))
+
+  return { body: written(body), headSettings }
+}
+
+/** Render sevk markup to email HTML. */
 export const render = (
   htmlContent: string,
   headSettings?: EmailHeadSettings
 ): string => {
   const parsed = parseEmailHTML(htmlContent)
   const settings = headSettings || parsed.headSettings
+  const held: HeldCodeBlock[] = []
   const { html: body, gapStyles } = processMarkup(
-    normalizeMarkup(parsed.body)
+    normalizeMarkup(holdCodeBlocks(parsed.body, held)),
+    held
   )
 
   const titleTag = settings.title ? `<title>${settings.title}</title>` : ""

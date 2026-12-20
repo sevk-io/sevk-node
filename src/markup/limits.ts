@@ -37,6 +37,9 @@ export const chargeScanWork = (budget: RenderBudget, work: number): void => {
 const isTagNameCode = (code: number): boolean =>
   (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 45
 
+const isTagNameEnd = (code: number): boolean =>
+  code === 32 || code === 9 || code === 10 || code === 12 || code === 13 || code === 47 || code === 62
+
 export const assertMarkupDepth = (content: string): void => {
   const depths = new Map<string, number>()
   let index = 0
@@ -62,7 +65,7 @@ export const assertMarkupDepth = (content: string): void => {
       nameEnd++
     }
     const name = content.substring(position, nameEnd).toLowerCase()
-    if (!MARKUP_TAG_NAMES.has(name)) {
+    if (!MARKUP_TAG_NAMES.has(name) || !isTagNameEnd(content.charCodeAt(nameEnd))) {
       continue
     }
 

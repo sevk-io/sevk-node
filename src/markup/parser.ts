@@ -4,14 +4,16 @@ import {
   chargeScanWork,
   type RenderBudget
 } from "./limits"
+import { findTagEnd, openingTagPattern } from "./tag-scan"
 
-export const parseAttributes = (attrsStr: string): Record<string, string> => {
+export const parseAttributes = (attrsStr: string, raw = false): Record<string, string> => {
   const attrs: Record<string, string> = {}
   const pattern = /([\w-]+)=(?:"([^"]*)"|'([^']*)')/g
   let match: RegExpExecArray | null
 
   while ((match = pattern.exec(attrsStr)) !== null) {
-    attrs[match[1]] = match[2] ?? match[3]
+    const value = match[2] ?? match[3]
+    attrs[match[1]] = raw ? value : value.replace(/"/g, "&quot;")
   }
 
   return attrs
@@ -21,12 +23,14 @@ export const processTag = (
   content: string,
   tagName: string,
   processor: (attrs: Record<string, string>, inner: string) => string,
-  budget: RenderBudget = { scanWork: 0, codeblockBytes: 0 }
+  budget: RenderBudget = { scanWork: 0, codeblockBytes: 0 },
+  rawAttrs = false
 ): string => {
   let result = content
-  const openPattern = new RegExp(`<${tagName}([^>]*)>`, "gi")
+  const tagNameLength = tagName.length + 1
+  const openPattern = openingTagPattern(tagName)
   const closePattern = new RegExp(`</${tagName}>`, "gi")
-  const nestedCheckPattern = new RegExp(`<${tagName}`, "gi")
+  const nestedCheckPattern = openingTagPattern(tagName)
 
   let iterations = 0
   while (iterations++ < MAX_TAG_ITERATIONS) {
@@ -41,11 +45,17 @@ export const processTag = (
 
     openPattern.lastIndex = 0
     while ((match = openPattern.exec(result)) !== null) {
+      const closingBracket = findTagEnd(result, match.index + tagNameLength)
+      if (closingBracket === -1) {
+        break
+      }
+
       openings.push({
         index: match.index,
-        fullMatch: match[0],
-        attrs: match[1] || ""
+        fullMatch: result.substring(match.index, closingBracket + 1),
+        attrs: result.substring(match.index + tagNameLength, closingBracket)
       })
+      openPattern.lastIndex = closingBracket + 1
     }
     if (openings.length === 0) {
       break
@@ -77,7 +87,7 @@ export const processTag = (
       replacements.push({
         start: opening.index,
         end: closeMatch.index + closeMatch[0].length,
-        text: processor(parseAttributes(opening.attrs), inner)
+        text: processor(parseAttributes(opening.attrs, rawAttrs), inner)
       })
     }
 
@@ -107,7 +117,7 @@ export const processTag = (
 
 export const normalizeMarkup = (content: string): string => {
   let result = content
-  result = result.replace(/<link(\s+(?:[\w-]+=(?:"[^"]*"|'[^']*')\s+)*)href=/gi, "<sevk-link$1href=")
+  result = result.replace(/<link([ \t\n\r\f]+(?:[\w-]+=(?:"[^"]*"|'[^']*')\s+)*)href=/gi, "<sevk-link$1href=")
   result = result.replace(/<\/link>/gi, "</sevk-link>")
 
   if (

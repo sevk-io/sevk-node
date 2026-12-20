@@ -28,9 +28,6 @@ yarn-error.log*
 # Test coverage
 coverage/
 
-# Package manager locks (keep package-lock.json or yarn.lock, not both)
-# yarn.lock
-
 # Temporary files
 *.tmp
 *.temp

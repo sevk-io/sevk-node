@@ -1,5 +1,8 @@
 import type { BroadcastLifecycleStatus } from "../broadcasts/types"
-import type { EmailStatus } from "../emails/types"
+import type { EmailReference } from "../emails/types"
+import type { FreeAllowance } from "../free-allowance"
+import type { ListResponse } from "../list-response"
+import type { PaginationOptions } from "../pagination-options"
 
 export type InboundEmailStatus =
   "RECEIVED" | "PROCESSED" | "BOUNCED" | "BLOCKED" | "FAILED"
@@ -9,7 +12,7 @@ export type InboundBlocklistType = "EMAIL" | "DOMAIN" | "IP"
 export interface InboundAttachment {
   id: string
   filename: string
-  mimeType: string
+  contentType: string
   contentId: string | null
   size: number
   createdAt: string
@@ -26,12 +29,11 @@ export interface InboundReplyBroadcastSummary {
   name: string
 }
 
-/** Inbound email projection returned by list operations. */
 export interface InboundEmailSummary {
   id: string
   messageId: string | null
-  fromAddress: string
-  toAddress: string
+  from: string
+  to: string
   subject: string | null
   status: InboundEmailStatus
   isSpam: boolean
@@ -47,66 +49,32 @@ export interface InboundEmailSummary {
   replyToBroadcast: InboundReplyBroadcastSummary | null
 }
 
-export interface InboundEmail {
-  id: string
-  messageId?: string | null
-  fromAddress: string
-  toAddress: string
-  ccAddresses?: string[]
-  subject?: string | null
-  status: InboundEmailStatus
-  isSpam: boolean
-  isVirus: boolean
-  spamScore?: number | null
-  rawSize: number
-  domainId: string | null
-  receivedAt: string
-  createdAt: string
-  inReplyTo?: string | null
-  references?: string[]
-  bodyText?: string | null
-  bodyHtml?: string | null
-  /** Parsed message headers. Present only on get. */
-  headers?: unknown
-  /** Present only on get. */
-  projectId?: string
-  /** Present only on get. */
-  processedAt?: string | null
-  /** Present only on get. */
-  updatedAt?: string
-  attachments?: InboundAttachment[]
-  replyToEmailId?: string | null
-  replyToBroadcastId?: string | null
-  replyToEmail?: {
-    id: string
-    subject: string | null
-    to: string | null
-    messageId?: string | null
-    from?: string | null
-    status?: EmailStatus
-    createdAt?: string
-    broadcastId?: string | null
-    contactId?: string | null
-  } | null
-  replyToBroadcast?: {
+export interface InboundEmail extends Omit<InboundEmailSummary, "replyToEmail" | "replyToBroadcast"> {
+  cc: string[]
+  inReplyTo: string | null
+  references: string[]
+  text: string | null
+  html: string | null
+  headers: unknown
+  projectId: string
+  processedAt: string | null
+  updatedAt: string
+  attachments: InboundAttachment[]
+  replyToEmail: EmailReference | null
+  replyToBroadcast: {
     id: string
     name: string
-    subject?: string | null
-    status?: BroadcastLifecycleStatus
-    createdAt?: string
+    subject: string
+    status: BroadcastLifecycleStatus
+    createdAt: string
   } | null
 }
 
 export interface InboundStats {
-  total: number
-  counts: InboundStatsCounts
-  received: number
-  processed: number
-  bounced: number
-  blocked: number
-  blocklistRejected: number
-  spam: number
-  failed: number
+  totalCount: number
+  countsByStatus: InboundStatsCounts
+  spamCount: number
+  blocklistRejectedCount: number
 }
 
 export interface InboundStatsCounts {
@@ -132,7 +100,6 @@ export interface InboundRoute {
 export interface CreateInboundRouteOptions {
   name: string
   pattern: string
-  /** Email address to forward matching mail to. */
   target: string
   priority?: number
   enabled?: boolean
@@ -140,29 +107,16 @@ export interface CreateInboundRouteOptions {
 
 export type UpdateInboundRouteOptions = Partial<CreateInboundRouteOptions>
 
-export interface ListInboundRouteOptions {
-  page?: number
-  limit?: number
-  after?: string
-  before?: string
-}
+export type ListInboundRouteOptions = PaginationOptions
 
-export interface InboundRouteListPage {
-  items: InboundRoute[]
-  total?: number
-  page?: number
-  totalPages?: number
-  hasMore?: boolean
-  nextCursor?: string | null
-  prevCursor?: string | null
-}
+export type InboundRouteListPage = ListResponse<InboundRoute>
 
 export interface InboundBlocklistEntry {
   id: string
   projectId: string
   type: InboundBlocklistType
   value: string
-  reason?: string | null
+  reason: string | null
   createdAt: string
 }
 
@@ -172,45 +126,32 @@ export interface AddInboundBlocklistOptions {
   reason?: string | null
 }
 
-export interface ListInboundBlocklistOptions {
-  page?: number
-  limit?: number
-  after?: string
-  before?: string
-}
+export type ListInboundBlocklistOptions = PaginationOptions
 
-export interface InboundBlocklistListPage {
-  items: InboundBlocklistEntry[]
-  total?: number
-  page?: number
-  totalPages?: number
-  hasMore?: boolean
-  nextCursor?: string | null
-  prevCursor?: string | null
-}
+export type InboundBlocklistListPage = ListResponse<InboundBlocklistEntry>
 
-export interface InboundQuota {
-  projectId: string
-  monthlyEmailLimit?: number | null
+export interface InboundAllowance {
+  monthlyEmailLimit: number | null
   monthlyEmailsUsed: number
-  /** Per-project monthly free inbound allowance. `null` means no free tier on this project. */
-  freeMonthlyInboundEmails: number | null
-  /** Free inbound emails consumed this month; resets together with `monthlyEmailsUsed`. */
-  freeEmailsUsed: number
-  inboundEmailPrice: number
+  monthlyRemaining: number | null
+  freeEmails: FreeAllowance
+  pausedAt: string | null
+  pausedReason: string | null
+}
+
+export interface InboundQuota extends InboundAllowance {
+  projectId: string
+  emailPrice: string
   resetAt: string
-  pausedAt?: string | null
-  pausedReason?: string | null
   createdAt: string
   updatedAt: string
 }
 
 export interface UpdateInboundQuotaOptions {
-  monthlyEmailLimit?: number | null
+  monthlyEmailLimit: number | null
 }
 
 export interface InboundSecurityConfig {
-  /** Present once a security config has been saved for the domain; until then platform defaults are returned. */
   id?: string
   domainId: string
   dmarcStrict: boolean
@@ -220,11 +161,8 @@ export interface InboundSecurityConfig {
   acceptedRecipients: string[]
   maxAttachmentSize: number
   allowedMimeTypes: string[]
-  /** Present once a security config has been saved for the domain. */
   createdAt?: string
-  /** Present once a security config has been saved for the domain. */
   updatedAt?: string
-  /** Platform-level caps/availability, returned alongside the per-domain config. */
   platform: {
     maxAttachmentSizeCap: number
   }
@@ -240,11 +178,7 @@ export interface UpdateInboundSecurityOptions {
   allowedMimeTypes?: string[]
 }
 
-export interface ListInboundOptions {
-  page?: number
-  limit?: number
-  after?: string
-  before?: string
+export interface ListInboundOptions extends PaginationOptions {
   search?: string
   status?: InboundEmailStatus
   domainId?: string
@@ -253,18 +187,10 @@ export interface ListInboundOptions {
   isVirus?: boolean
 }
 
-export interface InboundListPage {
-  items: InboundEmailSummary[]
-  total?: number
-  page?: number
-  totalPages?: number
-  hasMore?: boolean
-  nextCursor?: string | null
-  prevCursor?: string | null
-}
+export type InboundListPage = ListResponse<InboundEmailSummary>
 
 export interface InboundAttachmentDownload {
   url: string
   filename: string
-  mimeType: string
+  contentType: string
 }

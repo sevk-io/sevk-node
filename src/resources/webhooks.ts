@@ -1,9 +1,9 @@
 import { BaseResource } from "./base"
+import type { DeleteResponse } from "./delete-response"
+import type { ListResponse } from "./list-response"
+import type { PaginationOptions } from "./pagination-options"
+import { path } from "./path"
 
-/**
- * Event types sevk can deliver to a webhook endpoint. Subscribe to a
- * subset by listing them in `events`.
- */
 export type WebhookEventType =
   | "email.sent"
   | "email.delivered"
@@ -19,31 +19,28 @@ export type WebhookEventType =
   | "contact.unsubscribed"
   | "broadcast.started"
   | "broadcast.finished"
+  | "workflow.execution.started"
+  | "workflow.execution.completed"
+  | "workflow.execution.exited"
+  | "workflow.execution.failed"
+  | "workflow.execution.cancelled"
 
-/** A configured webhook endpoint. */
 export interface Webhook {
   id: string
-  /** HTTPS URL sevk will POST events to. */
   url: string
-  /** Subscribed event types. */
   events: WebhookEventType[]
-  /** When `false`, deliveries are skipped (without removing the endpoint). */
   enabled: boolean
-  /** Masked placeholder (`••••••••`) or null. It cannot verify signatures; `create()` and `rotate()` return usable `whsec_` secrets. */
-  secret: "••••••••" | null
-  /** Delivery failure counter. */
+  hasSecret: boolean
   failureCount: number
   lastFailureAt: string | null
   lastDeliveryAt: string | null
-  /** Set when the endpoint was disabled after repeated failures. */
   disabledAt: string | null
   projectId: string
   createdAt: string
   updatedAt: string
 }
 
-/** Creation response whose usable signing secret is returned exactly once. */
-export type CreatedWebhook = Omit<Webhook, "secret"> & { secret: string }
+export type CreatedWebhook = Omit<Webhook, "hasSecret"> & { hasSecret: true, secret: string }
 
 export interface RotateWebhookResponse {
   id: string
@@ -51,11 +48,8 @@ export interface RotateWebhookResponse {
 }
 
 export interface CreateWebhookOptions {
-  /** HTTPS URL sevk will POST events to. Must respond 2xx within the delivery timeout. */
   url: string
-  /** Subscribed event types. */
   events: WebhookEventType[]
-  /** Defaults to `true`. */
   enabled?: boolean
 }
 
@@ -65,116 +59,62 @@ export interface UpdateWebhookOptions {
   enabled?: boolean
 }
 
-/** Metadata describing a single webhook event type. Returned by `events()`. */
 export interface WebhookEventDefinition {
-  name: string
+  name: WebhookEventType
+  category: "EMAIL" | "SUBSCRIPTION" | "BROADCAST" | "WORKFLOW"
   description: string
-  category: "email" | "subscription" | "broadcast"
 }
 
 export interface WebhookEventsResponse {
-  items: WebhookEventType[]
-  events: Record<string, WebhookEventDefinition>
+  items: WebhookEventDefinition[]
 }
 
-export interface ListWebhooksOptions {
-  page?: number
-  limit?: number
-  after?: string
-  before?: string
-}
+export type ListWebhooksOptions = PaginationOptions
 
-export interface ListWebhooksResponse {
-  items: Webhook[]
-  availableEvents: Record<string, WebhookEventDefinition>
-  total?: number
-  page?: number
-  totalPages?: number
-  hasMore?: boolean
-  nextCursor?: string | null
-  prevCursor?: string | null
-}
+export type ListWebhooksResponse = ListResponse<Webhook>
 
-/**
- * Webhooks resource. Manage outbound HTTP webhook endpoints that
- * receive event deliveries from sevk.
- *
- * Access via `sevk.webhooks`.
- */
 export class Webhooks extends BaseResource {
-  /**
-   * List webhook endpoints in the project. The response also includes
-   * `availableEvents`, the catalog of event types that can be
-   * subscribed to.
-   *
-   * @returns The response shape for the selected pagination mode.
-   */
+  /** List webhooks. */
   async list(options?: ListWebhooksOptions): Promise<ListWebhooksResponse> {
     return this.client.get("/webhooks", options)
   }
 
-  /**
-   * Look up a webhook endpoint by id.
-   *
-   * @param id - Webhook id.
-   */
+  /** Get a webhook. */
   async get(id: string): Promise<Webhook> {
-    return this.client.get(`/webhooks/${id}`)
+    return this.client.get(path`/webhooks/${id}`)
   }
 
-  /**
-   * Create a webhook endpoint.
-   *
-   * @param data - Endpoint config.
-   * @returns The created webhook (includes the signing `secret`).
-   */
+  /** Create a webhook. */
   async create(data: CreateWebhookOptions): Promise<CreatedWebhook> {
     return this.client.post("/webhooks", data)
   }
 
-  /**
-   * Update a webhook endpoint.
-   *
-   * @param id - Webhook id.
-   * @param data - Fields to change.
-   */
+  /** Update a webhook. */
   async update(id: string, data: UpdateWebhookOptions): Promise<Webhook> {
-    return this.client.put(`/webhooks/${id}`, data)
+    return this.client.put(path`/webhooks/${id}`, data)
   }
 
-  /**
-   * Delete a webhook endpoint.
-   *
-   * @param id - Webhook id.
-   */
-  async delete(id: string): Promise<{ id: string, deleted: true }> {
-    return this.client.delete<{ id: string, deleted: true }>(`/webhooks/${id}`)
+  /** Delete a webhook. */
+  async delete(id: string): Promise<DeleteResponse> {
+    return this.client.delete<DeleteResponse>(path`/webhooks/${id}`)
   }
 
-  /**
-   * Send a synthetic test delivery to the endpoint. Use this to verify
-   * URL reachability and HMAC signature handling in your handler.
-   *
-   * @param id - Webhook id.
-   * @returns `{ success, status, statusText, message }` describing the test delivery.
-   */
+  /** Send a test delivery to a webhook. */
   async test(id: string): Promise<{
     success: boolean
     status: number
     statusText: string
     message: string
   }> {
-    return this.client.post(`/webhooks/${id}/test`)
+    return this.client.post(path`/webhooks/${id}/test`)
   }
 
+  /** Rotate the signing secret of a webhook. */
   async rotate(id: string): Promise<RotateWebhookResponse> {
-    return this.client.post(`/webhooks/${id}/rotate`)
+    return this.client.post(path`/webhooks/${id}/rotate`)
   }
 
-  /**
-   * Get the catalog of event types and their descriptions. Useful when
-   * building a UI that lets users pick which events to subscribe to.
-   */
+  /** List the event types a webhook can subscribe to. */
   async events(): Promise<WebhookEventsResponse> {
     return this.client.get("/webhooks/events")
   }

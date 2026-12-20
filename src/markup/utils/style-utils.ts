@@ -74,6 +74,8 @@ export const extractStyleAttributes = (
   const backgroundPosition = getAttribute(source, "background-position")
   const backgroundRepeat = getAttribute(source, "background-repeat")
 
+  const verticalAlign = getAttribute(source, "vertical-align")
+
   setStyleAttribute(style, "color", textColor)
   setStyleAttribute(style, "background-color", backgroundColor)
   setStyleAttribute(
@@ -137,6 +139,8 @@ export const extractStyleAttributes = (
   setStyleAttribute(style, "border-top-right-radius", borderTopRightRadius)
   setStyleAttribute(style, "border-bottom-left-radius", borderBottomLeftRadius)
   setStyleAttribute(style, "border-bottom-right-radius", borderBottomRightRadius)
+
+  setStyleAttribute(style, "vertical-align", verticalAlign)
 
   return style
 }

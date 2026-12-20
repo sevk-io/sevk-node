@@ -1,7 +1,40 @@
+import { decodeHtmlEntities } from "./utils/html-utils"
+
 const MAX_EACH_ITEMS = 1000
 const MAX_EACH_OUTPUT = 2_000_000
 const MAX_TEMPLATE_WORK = 20_000_000
 const MAX_IF_ITERATIONS = 2000
+const DIRECTIVE_TEXT = String.raw`(?!%\})([^%{]*(?:(?:%(?!\})|\{(?!%(?!\})))[^%{]*)*)%\}`
+const IF_PATTERN = new RegExp(String.raw`\{%#if\s+${DIRECTIVE_TEXT}((?:(?!\{%#if\s)[\s\S])*?)\{%\/if%\}`)
+const FALLBACK_PATTERN = new RegExp(String.raw`\{%(\w+)\s*\?\?${DIRECTIVE_TEXT}`, "g")
+const JSON_TOKEN = /"(?:[^"\\]|\\[\s\S])*"|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/g
+const EXACT_INTEGER = /^\0(-?[0-9]+)$/
+
+const ownValue = (source: unknown, name: string): unknown => {
+  if (typeof source === "string" || Array.isArray(source)) {
+    return name === "length" ? source.length : undefined
+  }
+  if (
+    source !== null &&
+    typeof source === "object" &&
+    Object.prototype.hasOwnProperty.call(source, name)
+  ) {
+    return (source as Record<string, unknown>)[name]
+  }
+  return undefined
+}
+
+const isUnsafeInteger = (token: string): boolean =>
+  /^-?[0-9]+$/.test(token) && !Number.isSafeInteger(Number(token))
+
+const parseConfig = (source: string): unknown => JSON.parse(
+  source.replace(JSON_TOKEN, (token) => isUnsafeInteger(token) ? `"\\u0000${token}"` : token),
+  (_, value: unknown) => {
+    const exact = typeof value === "string" ? EXACT_INTEGER.exec(value)?.[1] : undefined
+
+    return exact !== undefined && isUnsafeInteger(exact) ? BigInt(exact) : value
+  }
+)
 
 const isTruthy = (val: unknown): boolean => {
   if (
@@ -18,31 +51,58 @@ const isTruthy = (val: unknown): boolean => {
   return true
 }
 
+const splitOutsideQuotes = (expr: string, operator: string): string[] => {
+  const parts: string[] = []
+  let quoted = false
+  let start = 0
+  let index = 0
+
+  while (index < expr.length) {
+    if (expr[index] === '"') {
+      quoted = !quoted
+    } else if (!quoted && expr.startsWith(operator, index)) {
+      parts.push(expr.substring(start, index))
+      index += operator.length
+      start = index
+      continue
+    }
+
+    index++
+  }
+
+  parts.push(expr.substring(start))
+
+  return parts
+}
+
 const evaluateCondition = (
   expr: string,
   config: Record<string, unknown>
 ): boolean => {
   const trimmed = expr.trim()
+  const alternatives = splitOutsideQuotes(trimmed, "||")
 
-  if (trimmed.includes("||")) {
-    return trimmed.split("||").some((part) => evaluateCondition(part, config))
+  if (alternatives.length > 1) {
+    return alternatives.some((part) => evaluateCondition(part, config))
   }
 
-  if (trimmed.includes("&&")) {
-    return trimmed.split("&&").every((part) => evaluateCondition(part, config))
+  const terms = splitOutsideQuotes(trimmed, "&&")
+
+  if (terms.length > 1) {
+    return terms.every((part) => evaluateCondition(part, config))
   }
 
   const eqMatch = trimmed.match(/^(\w+)\s*==\s*"([^"]*)"$/)
   if (eqMatch) {
-    return String(config[eqMatch[1]] ?? "") === eqMatch[2]
+    return String(ownValue(config, eqMatch[1]) ?? "") === eqMatch[2]
   }
 
   const neqMatch = trimmed.match(/^(\w+)\s*!=\s*"([^"]*)"$/)
   if (neqMatch) {
-    return String(config[neqMatch[1]] ?? "") !== neqMatch[2]
+    return String(ownValue(config, neqMatch[1]) ?? "") !== neqMatch[2]
   }
 
-  return isTruthy(config[trimmed])
+  return isTruthy(ownValue(config, trimmed))
 }
 
 const tooComplex = (): Error => new Error("Email markup is too complex to render")
@@ -66,7 +126,7 @@ export const renderTemplate = (
 
     prev = result
     result = result.replace(
-      /\{%#if\s+([^%]+)%\}((?:(?!\{%#if\s)[\s\S])*?)\{%\/if%\}/,
+      IF_PATTERN,
       (_, condition, body) => {
         const condResult = evaluateCondition(condition, config)
         const elseIdx = body.indexOf("{%else%}")
@@ -99,7 +159,7 @@ export const renderTemplate = (
       }
 
       out += result.substring(from, om.index)
-      const arr = config[om[1]]
+      const arr = ownValue(config, om[1])
 
       if (Array.isArray(arr) && arr.length > 0) {
         if (arr.length > MAX_EACH_ITEMS) {
@@ -127,10 +187,10 @@ export const renderTemplate = (
           }
           const itemResult = body
             .replace(itemRe, (__: string, prop: string) =>
-              chargeItem(String((item as Record<string, unknown>)[prop] ?? ""))
+              chargeItem(String(ownValue(item, prop) ?? ""))
             )
             .replace(/\{%(\w+)%\}/g, (__: string, key: string) =>
-              chargeItem(String(config[key] ?? ""))
+              chargeItem(String(ownValue(config, key) ?? ""))
             )
 
           parts.push(itemResult)
@@ -158,9 +218,9 @@ export const renderTemplate = (
   }
 
   result = result.replace(
-    /\{%(\w+)\s*\?\?([^%]+)%\}/g,
+    FALLBACK_PATTERN,
     (_, key, fallback) => {
-      const val = config[key]
+      const val = ownValue(config, key)
       if (val !== undefined && val !== null && val !== "") {
         return charge(String(val))
       }
@@ -168,7 +228,7 @@ export const renderTemplate = (
     }
   )
 
-  result = result.replace(/\{%(\w+)%\}/g, (_, key) => charge(String(config[key] ?? "")))
+  result = result.replace(/\{%(\w+)%\}/g, (_, key) => charge(String(ownValue(config, key) ?? "")))
 
   return result
 }
@@ -182,33 +242,21 @@ export const processBlockTag = (
     return ""
   }
 
-  const configStr = (attrs["config"] || "{}").replace(
-    /&(?:amp|quot|apos|lt|gt|#39|#x27|#34|#x22);/gi,
-    entity => {
-      switch (entity.toLowerCase()) {
-        case "&amp;": return "&"
-        case "&quot;":
-        case "&#34;":
-        case "&#x22;": return '"'
-        case "&apos;":
-        case "&#39;":
-        case "&#x27;": return "'"
-        case "&lt;": return "<"
-        case "&gt;": return ">"
-        default: return entity
-      }
-    }
-  )
-  let config: Record<string, unknown>
+  const configStr = decodeHtmlEntities(attrs["config"] || "{}")
+  let parsed: unknown
   try {
-    config = JSON.parse(configStr)
+    parsed = parseConfig(configStr)
   } catch {
     try {
-      config = JSON.parse(configStr.replace(/'/g, '"'))
+      parsed = parseConfig(configStr.replace(/'/g, '"'))
     } catch {
-      config = {}
+      parsed = {}
     }
   }
+  const config =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {}
 
   return renderTemplate(template, config)
 }

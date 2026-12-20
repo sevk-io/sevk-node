@@ -1,41 +1,33 @@
 import { BaseResource } from "./base"
+import type { FreeAllowance } from "./free-allowance"
+import type { InboundAllowance } from "./inbound/types"
+import type { OutboundAllowance } from "./outbound"
 
-export interface InboundUsage {
+export interface InboundUsage extends InboundAllowance {
   emailsCount: number
-  monthlyEmailLimit: number | null
-  monthlyEmailsUsed: number
-  monthlyRemaining: number | null
-  freeEmails: {
-    current: number
-    limit: number | null
-    remaining: number
-  }
   resetAt: string | null
-  pausedAt: string | null
-  pausedReason: string | null
 }
 
-export interface OutboundUsage {
-  monthlyEmailLimit: number | null
-  adminMonthlyEmailLimit: number | null
-  effectiveMonthlyEmailLimit: number | null
-  monthlyEmailsUsed: number
-  limitEmailsUsed: number
-  monthlyRemaining: number | null
-  rateLimit: number | null
-  freeEmails: {
-    current: number
-    limit: number | null
-    remaining: number
-  }
+export interface OutboundUsage extends OutboundAllowance {
   resetAt: string | null
-  pausedAt: string | null
-  pausedReason: string | null
+}
+
+export interface AutomationUsage {
+  activeWorkflowCount: number
+  activeWorkflowLimit: number | null
+  workflowStepLimit: number
+  monthlyEmailLimit: number | null
+  monthlyEmailsUsed: number
+  freeRuns: FreeAllowance
+  paidRunsUsed: number
+  dailyEventLimit: number | null
+  dailyEventsUsed: number | null
+  contactDailyEmailLimit: number | null
 }
 
 export interface ProjectUsage {
-  id: string
-  name: string
+  projectId: string
+  projectName: string
   audienceLimit: number | null
   contactLimit: number | null
   broadcastLimit: number | null
@@ -43,13 +35,6 @@ export interface ProjectUsage {
   webhookLimit: number | null
   storageLimit: string | null
   storageUsed: string
-  balance?: string
-  outboundEmailPrice?: string
-  inboundEmailPrice?: string
-  monthlyOutboundEmailLimit: number | null
-  outboundRateLimit: number | null
-  freeMonthlyOutboundEmails: number | null
-  freeMonthlyInboundEmails: number | null
   audiencesCount: number
   contactsCount: number
   broadcastsCount: number
@@ -59,10 +44,12 @@ export interface ProjectUsage {
   inboundEmailsCount: number
   inbound: InboundUsage
   outbound: OutboundUsage
+  automation: AutomationUsage
 }
 
 export class Usage extends BaseResource {
+  /** Get the usage and limits of the project. */
   async get(): Promise<ProjectUsage> {
-    return this.client.get<ProjectUsage>("/limits")
+    return this.client.get<ProjectUsage>("/usage")
   }
 }

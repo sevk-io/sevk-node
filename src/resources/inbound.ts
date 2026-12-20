@@ -1,4 +1,5 @@
 import { BaseResource } from "./base"
+import type { DeleteResponse } from "./delete-response"
 import type {
   AddInboundBlocklistOptions,
   CreateInboundRouteOptions,
@@ -19,166 +20,121 @@ import type {
   UpdateInboundRouteOptions,
   UpdateInboundSecurityOptions
 } from "./inbound/types"
+import { path } from "./path"
 
 export * from "./inbound/types"
 
-/**
- * Inbound resource. Read incoming mail, manage per-project inbound
- * settings (routes, blocklist, quota, security), and download
- * attachments via short-lived URLs.
- *
- * Access via `sevk.inbound`. Requires an API key with `inbound:read`,
- * `inbound:write`, or `inbound:delete` capabilities depending on the
- * call.
- */
 export class Inbound extends BaseResource {
-  /**
-   * List received email with optional pagination and filtering.
-   */
+  /** List received emails. */
   async list(options: ListInboundOptions = {}): Promise<InboundListPage> {
     return this.client.get("/inbound", options)
   }
 
-  /**
-   * Retrieve a received email with parsed content and attachments.
-   */
+  /** Get a received email. */
   async get(id: string): Promise<InboundEmail> {
-    return this.client.get(`/inbound/${id}`)
+    return this.client.get(path`/inbound/${id}`)
   }
 
-  /**
-   * Delete a received email and its stored attachments.
-   */
-  async delete(id: string): Promise<{ id: string; deleted: true }> {
-    return this.client.delete<{ id: string; deleted: true }>(`/inbound/${id}`)
+  /** Delete a received email. */
+  async delete(id: string): Promise<DeleteResponse> {
+    return this.client.delete<DeleteResponse>(path`/inbound/${id}`)
   }
 
-  /**
-   * Return inbound processing statistics, optionally for one domain.
-   */
-  async stats(domainId?: string): Promise<InboundStats>
-  async stats(options?: { domainId?: string }): Promise<InboundStats>
-  async stats(
-    input?: string | { domainId?: string }
-  ): Promise<InboundStats> {
-    const domainId = typeof input === "string" ? input : input?.domainId
-
-    return this.client.get(
-      "/inbound/stats",
-      domainId ? { domainId } : undefined
-    )
+  /** Get inbound totals. */
+  async stats(options?: { domainId?: string }): Promise<InboundStats> {
+    return this.client.get("/inbound/stats", options)
   }
 
-  /**
-   * Create a short-lived download URL for an inbound attachment.
-   */
+  /** Get a download URL for an attachment. */
   async downloadAttachment(
     inboundEmailId: string,
     attachmentId: string
   ): Promise<InboundAttachmentDownload> {
     return this.client.get(
-      `/inbound/${inboundEmailId}/attachments/${attachmentId}/download`
+      path`/inbound/${inboundEmailId}/attachments/${attachmentId}/download`
     )
   }
 
-  /**
-   * List rules used to store or forward matching inbound email.
-   */
+  /** List inbound routes. */
   async listRoutes(
     options: ListInboundRouteOptions = {}
   ): Promise<InboundRouteListPage> {
     return this.client.get("/inbound-settings/routes", options)
   }
 
-  /** Return only routing rule items from the route response. */
-  async routeItems(
-    options: ListInboundRouteOptions = {}
-  ): Promise<InboundRoute[]> {
-    return (await this.listRoutes(options)).items
-  }
-
-  /** Retrieve an inbound routing rule by id. */
+  /** Get an inbound route. */
   async getRoute(id: string): Promise<InboundRoute> {
-    return this.client.get(`/inbound-settings/routes/${id}`)
+    return this.client.get(path`/inbound-settings/routes/${id}`)
   }
 
-  /** Create an inbound routing rule. */
+  /** Create an inbound route. */
   async createRoute(data: CreateInboundRouteOptions): Promise<InboundRoute> {
     return this.client.post("/inbound-settings/routes", data)
   }
 
-  /** Update an inbound routing rule while preserving omitted fields. */
+  /** Update an inbound route. */
   async updateRoute(
     id: string,
     data: UpdateInboundRouteOptions
   ): Promise<InboundRoute> {
-    return this.client.put(`/inbound-settings/routes/${id}`, data)
+    return this.client.put(path`/inbound-settings/routes/${id}`, data)
   }
 
-  /** Delete a routing rule without deleting stored email. */
-  async deleteRoute(id: string): Promise<{ id: string; deleted: true }> {
-    return this.client.delete<{ id: string; deleted: true }>(
-      `/inbound-settings/routes/${id}`
+  /** Delete an inbound route. */
+  async deleteRoute(id: string): Promise<DeleteResponse> {
+    return this.client.delete<DeleteResponse>(
+      path`/inbound-settings/routes/${id}`
     )
   }
 
-  /** List addresses currently blocked from inbound processing. */
+  /** List blocked senders. */
   async listBlocklist(
     options: ListInboundBlocklistOptions = {}
   ): Promise<InboundBlocklistListPage> {
     return this.client.get("/inbound-settings/blocklist", options)
   }
 
-  /** Return only entries from the inbound blocklist response. */
-  async blocklistItems(
-    options: ListInboundBlocklistOptions = {}
-  ): Promise<InboundBlocklistEntry[]> {
-    return (await this.listBlocklist(options)).items
-  }
-
-  /** Add an address to the inbound blocklist. */
+  /** Block a sender. */
   async addBlocklistEntry(
     data: AddInboundBlocklistOptions
   ): Promise<InboundBlocklistEntry> {
     return this.client.post("/inbound-settings/blocklist", data)
   }
 
-  /** Remove an address from the inbound blocklist. */
+  /** Unblock a sender. */
   async removeBlocklistEntry(
     id: string
-  ): Promise<{ id: string; deleted: true }> {
-    return this.client.delete<{ id: string; deleted: true }>(
-      `/inbound-settings/blocklist/${id}`
+  ): Promise<DeleteResponse> {
+    return this.client.delete<DeleteResponse>(
+      path`/inbound-settings/blocklist/${id}`
     )
   }
 
-  /** Return inbound quota settings and current usage counters. */
+  /** Get the inbound quota. */
   async getQuota(): Promise<InboundQuota> {
     return this.client.get("/inbound-settings/quota")
   }
 
-  /** Update the inbound monthly limit while preserving omitted fields. */
+  /** Set the inbound monthly limit. */
   async updateQuota(data: UpdateInboundQuotaOptions): Promise<InboundQuota> {
     return this.client.put("/inbound-settings/quota", data)
   }
 
-  /**
-   * Clear a quota pause without resetting current-period usage.
-   */
-  async resetQuota(): Promise<InboundQuota> {
-    return this.client.post("/inbound-settings/quota/reset")
+  /** Resume inbound after a quota pause. */
+  async resumeQuota(): Promise<InboundQuota> {
+    return this.client.post("/inbound-settings/quota/resume")
   }
 
-  /** Return effective inbound security settings for a domain. */
+  /** Get the inbound security settings of a domain. */
   async getSecurityConfig(domainId: string): Promise<InboundSecurityConfig> {
-    return this.client.get(`/inbound-settings/security/${domainId}`)
+    return this.client.get(path`/inbound-settings/security/${domainId}`)
   }
 
-  /** Update inbound security settings for a domain. */
+  /** Update the inbound security settings of a domain. */
   async updateSecurityConfig(
     domainId: string,
     data: UpdateInboundSecurityOptions
   ): Promise<InboundSecurityConfig> {
-    return this.client.put(`/inbound-settings/security/${domainId}`, data)
+    return this.client.put(path`/inbound-settings/security/${domainId}`, data)
   }
 }

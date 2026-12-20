@@ -48,7 +48,7 @@ export const themes: Record<string, Theme> = {
     function: { color: "#dcdcaa" },
     regex: { color: "#d16969" },
     important: { color: "#569cd6" },
-    italic: { fontStyle: "italic" },
+    italic: { "font-style": "italic" },
     "class-name": { color: "#4ec9b0" },
     "maybe-class-name": { color: "#4ec9b0" },
     console: { color: "#9cdcfe" },
@@ -83,10 +83,10 @@ export const themes: Record<string, Theme> = {
       border: "1px solid #dddddd",
       backgroundColor: "white"
     },
-    comment: { color: "#008000", fontStyle: "italic" },
-    prolog: { color: "#008000", fontStyle: "italic" },
-    doctype: { color: "#008000", fontStyle: "italic" },
-    cdata: { color: "#008000", fontStyle: "italic" },
+    comment: { color: "#008000", "font-style": "italic" },
+    prolog: { color: "#008000", "font-style": "italic" },
+    doctype: { color: "#008000", "font-style": "italic" },
+    cdata: { color: "#008000", "font-style": "italic" },
     namespace: { opacity: ".7" },
     string: { color: "#A31515" },
     punctuation: { color: "#393A34" },
@@ -104,9 +104,9 @@ export const themes: Record<string, Theme> = {
     function: { color: "#393A34" },
     deleted: { color: "#9a050f" },
     selector: { color: "#800000" },
-    important: { color: "#e90", fontWeight: "bold" },
-    bold: { fontWeight: "bold" },
-    italic: { fontStyle: "italic" },
+    important: { color: "#e90", "font-weight": "bold" },
+    bold: { "font-weight": "bold" },
+    italic: { "font-style": "italic" },
     "class-name": { color: "#2B91AF" },
     tag: { color: "#800000" },
     "attr-name": { color: "#ff0000" },
@@ -137,7 +137,7 @@ export const themes: Record<string, Theme> = {
       overflow: "auto",
       borderRadius: "6px"
     },
-    comment: { color: "#5c6370", fontStyle: "italic" },
+    comment: { color: "#5c6370", "font-style": "italic" },
     prolog: { color: "#5c6370" },
     cdata: { color: "#5c6370" },
     doctype: { color: "#abb2bf" },
@@ -166,8 +166,8 @@ export const themes: Record<string, Theme> = {
     operator: { color: "#61afef" },
     function: { color: "#61afef" },
     url: { color: "#56b6c2" },
-    bold: { fontWeight: "bold" },
-    italic: { fontStyle: "italic" },
+    bold: { "font-weight": "bold" },
+    italic: { "font-style": "italic" },
     namespace: { opacity: "0.8" }
   },
   oneLight: {
@@ -192,7 +192,7 @@ export const themes: Record<string, Theme> = {
       overflow: "auto",
       borderRadius: "6px"
     },
-    comment: { color: "#a0a1a7", fontStyle: "italic" },
+    comment: { color: "#a0a1a7", "font-style": "italic" },
     prolog: { color: "#a0a1a7" },
     cdata: { color: "#a0a1a7" },
     doctype: { color: "#383a42" },
@@ -221,8 +221,8 @@ export const themes: Record<string, Theme> = {
     operator: { color: "#4078f2" },
     function: { color: "#4078f2" },
     url: { color: "#0184bc" },
-    bold: { fontWeight: "bold" },
-    italic: { fontStyle: "italic" },
+    bold: { "font-weight": "bold" },
+    italic: { "font-style": "italic" },
     namespace: { opacity: "0.8" }
   }
 }

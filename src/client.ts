@@ -1,27 +1,44 @@
 import type { SevkFetch, SevkOptions } from "./client-options"
 import { fromResponse, SevkError } from "./errors"
+import { parseJson, stringifyJson } from "./lossless-json"
 import { VERSION } from "./version"
 
 export class Client {
-  private readonly apiKey: string
-  private readonly baseUrl: string
+  readonly #apiKey: string
+  readonly #baseUrl: string
   private readonly timeout: number
   private readonly fetch: SevkFetch
 
   constructor(apiKey: string, options: SevkOptions = {}) {
-    this.apiKey = apiKey
-    this.baseUrl = (options.baseUrl || "https://api.sevk.io").replace(/\/+$/, "")
+    this.#apiKey = apiKey
+    this.#baseUrl = this.checkedBaseUrl(options.baseUrl ?? "https://api.sevk.io").replace(/\/+$/, "")
     this.timeout = options.timeout ?? 30000
     this.fetch = options.fetch ?? globalThis.fetch
+  }
+
+  private checkedBaseUrl(baseUrl: string): string {
+    let parsed: URL | undefined
+
+    try {
+      parsed = /[\s?#]/.test(baseUrl) ? undefined : new URL(baseUrl)
+    } catch {
+      parsed = undefined
+    }
+
+    if (!parsed || !["http:", "https:"].includes(parsed.protocol) || !parsed.hostname || parsed.username || parsed.password) {
+      throw new TypeError("Base URL must be an absolute http or https URL")
+    }
+
+    return baseUrl
   }
 
   private async request<T>(
     path: string,
     options: RequestInit = {}
   ): Promise<T> {
-    const url = `${this.baseUrl}${path}`
+    const url = `${this.#baseUrl}${path}`
     const headers = {
-      Authorization: `Bearer ${this.apiKey}`,
+      Authorization: `Bearer ${this.#apiKey}`,
       "Content-Type": "application/json",
       "User-Agent": `sevk-node/${VERSION}`,
       ...options.headers
@@ -44,30 +61,18 @@ export class Client {
 
       if (!response.ok) {
         const text = await response.text()
-        let body: unknown = text
-        try {
-          body = JSON.parse(text)
-        } catch {
-          body = text
-        }
-        throw fromResponse(response.status, response.headers, body)
-      }
-
-      if (response.status === 204) {
-        return {} as T
+        throw fromResponse(response.status, response.headers, this.decodeErrorBody(text))
       }
 
       const text = await response.text()
       if (!text.trim()) {
         throw new SevkError(
           "Expected a JSON response body but received an empty response",
-          response.status,
-          "INVALID_RESPONSE",
-          text
+          { statusCode: response.status, code: "INVALID_RESPONSE", responseBody: text }
         )
       }
       try {
-        const data: unknown = JSON.parse(text)
+        const data: unknown = parseJson(text)
         if (data === null || typeof data !== "object" || Array.isArray(data)) {
           throw new Error("JSON root is not an object")
         }
@@ -75,9 +80,7 @@ export class Client {
       } catch {
         throw new SevkError(
           "Expected a JSON response body but received malformed JSON",
-          response.status,
-          "INVALID_RESPONSE",
-          text
+          { statusCode: response.status, code: "INVALID_RESPONSE", responseBody: text }
         )
       }
     } catch (error: unknown) {
@@ -85,41 +88,35 @@ export class Client {
         throw error
       }
       if (timedOut && error instanceof Error && error.name === "AbortError") {
-        throw new SevkError(
-          `Request timeout after ${this.timeout}ms`,
-          0,
-          "TIMEOUT",
-          undefined,
-          undefined,
-          undefined,
-          { cause: error }
-        )
+        throw new SevkError(`Request timeout after ${this.timeout}ms`, {
+          code: "TIMEOUT",
+          cause: error
+        })
       }
-      throw new SevkError(
-        error instanceof Error ? error.message : "Request failed",
-        0,
-        error instanceof Error && error.name === "AbortError" ? "REQUEST_CANCELLED" : "NETWORK_ERROR",
-        undefined,
-        undefined,
-        undefined,
-        { cause: error }
-      )
+      throw new SevkError(error instanceof Error ? error.message : "Request failed", {
+        code: error instanceof Error && error.name === "AbortError" ? "REQUEST_CANCELLED" : "NETWORK_ERROR",
+        cause: error
+      })
     } finally {
       clearTimeout(timeoutId)
     }
   }
+
+  private decodeErrorBody(text: string): unknown {
+    try {
+      return parseJson(text)
+    } catch {
+      return text
+    }
+  }
+
   private encodeBody(data: unknown): string | undefined {
     try {
-      return JSON.stringify(data)
+      return stringifyJson(data)
     } catch (cause: unknown) {
       throw new SevkError(
         cause instanceof Error ? cause.message : "Request body cannot be encoded as JSON",
-        0,
-        "SERIALIZATION_ERROR",
-        undefined,
-        undefined,
-        undefined,
-        { cause }
+        { code: "SERIALIZATION_ERROR", cause }
       )
     }
   }
@@ -141,6 +138,7 @@ export class Client {
       : ""
     return this.request<T>(`${path}${queryString}`, { method: "GET" })
   }
+
   async post<T>(
     path: string,
     data?: unknown,
@@ -152,18 +150,14 @@ export class Client {
       headers
     })
   }
+
   async put<T>(path: string, data?: unknown): Promise<T> {
     return this.request<T>(path, {
       method: "PUT",
       body: this.encodeBody(data)
     })
   }
-  async patch<T>(path: string, data?: unknown): Promise<T> {
-    return this.request<T>(path, {
-      method: "PATCH",
-      body: this.encodeBody(data)
-    })
-  }
+
   async delete<T>(path: string): Promise<T> {
     return this.request<T>(path, { method: "DELETE" })
   }
